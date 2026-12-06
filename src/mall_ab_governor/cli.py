@@ -11,6 +11,8 @@ import time
 from pathlib import Path
 from typing import Any, Sequence
 
+from mall_ab_governor.admission_gate.contracts import MutexGroupPolicy
+from mall_ab_governor.admission_gate.service import AdmissionGateService, parse_mutex_groups
 from mall_ab_governor.auto_rollback_switch.contracts import RollbackPolicy
 from mall_ab_governor.auto_rollback_switch.service import AutoRollbackSwitchService
 from mall_ab_governor.core.ab_wal_db import AbWalDatabase
@@ -73,6 +75,16 @@ class GovernorRuntime:
         )
         self.verdict_db = ExperimentVerdictDbService(self.database)
         self.epoch_store.bootstrap_from_config(self.config_path)
+        self.mutex_groups = self._load_mutex_groups(self.config_path)
+        self.admission_gate = AdmissionGateService(
+            ortho_matrix=self.ortho_matrix,
+            mutex_groups=self.mutex_groups,
+        )
+
+    @staticmethod
+    def _load_mutex_groups(config_path: str | Path) -> tuple[MutexGroupPolicy, ...]:
+        payload = json.loads(Path(config_path).read_text(encoding="utf-8"))
+        return parse_mutex_groups(payload.get("mutex_groups", []))
 
     def run_scenario(
         self,
@@ -238,6 +250,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_rb.add_argument("--actor", default="ops_oncall")
     p_rb.add_argument("--reason", default="manual_emergency_rollback")
 
+    p_admit = sub.add_parser(
+        "admit-batch",
+        help="对一批商超首页请求执行互斥实验准入仲裁（同一会员每互斥组至多放行一个实验）",
+    )
+    p_admit.add_argument(
+        "--requests",
+        required=True,
+        help="JSON 数组文件路径，元素为 ShopperIdentity 载荷",
+    )
+
     return parser
 
 
@@ -307,6 +329,26 @@ def main(argv: Sequence[str] | None = None) -> int:
             return decision.to_dict()
 
         result = _run_with_optional_temp_db(args.db, config_path, _do_rollback)
+    elif args.command == "admit-batch":
+        raw_requests = json.loads(Path(args.requests).read_text(encoding="utf-8"))
+        identities = [ShopperIdentity.from_dict(item) for item in raw_requests]
+
+        def _do_admit(rt: GovernorRuntime) -> dict[str, Any]:
+            verdicts, batch_verdict = rt.admission_gate.assign_and_admit_batch(identities)
+            record_ts = max(item.request_ts for item in identities)
+            rt.verdict_db.record_verdicts(verdicts, recorded_at=record_ts)
+            admission_records = rt.verdict_db.record_admission_batch(
+                batch_verdict, recorded_at=record_ts
+            )
+            return {
+                "batch_verdict": batch_verdict.to_dict(),
+                "routed_count": len(verdicts),
+                "suppressed_count": len(batch_verdict.suppressions),
+                "admission_record_ids": [rec.inspection_id for rec in admission_records],
+                "effective_baselines": [b.to_dict() for b in batch_verdict.effective_baselines],
+            }
+
+        result = _run_with_optional_temp_db(args.db, config_path, _do_admit)
     else:
         parser.error(f"unknown command: {args.command}")
         return 2

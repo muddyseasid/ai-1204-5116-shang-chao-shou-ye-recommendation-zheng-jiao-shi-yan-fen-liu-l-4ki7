@@ -12,7 +12,8 @@
 | `srm_chi_detector` | 样本比例失配 SRM 卡方统计检验、零样本/空配额除零保护与 Welford 稳定方差 | `src/mall_ab_governor/srm_chi_detector/contracts.py` `src/mall_ab_governor/srm_chi_detector/chi_engine.py` `src/mall_ab_governor/srm_chi_detector/service.py` | `tests/test_srm_chi_detector.py` |
 | `gmv_guardrail_watch` | 客单价（AOV）/加购率（ATC）护栏监测与防未来窗口事件穿越严格时序截断 | `src/mall_ab_governor/gmv_guardrail_watch/contracts.py` `src/mall_ab_governor/gmv_guardrail_watch/guardrail_engine.py` `src/mall_ab_governor/gmv_guardrail_watch/service.py` | `tests/test_gmv_guardrail_watch.py` |
 | `auto_rollback_switch` | SRM 偏斜或护栏击穿自动触发基线回切、陈旧报警拦截与 HMAC-SHA256 凭证签发 | `src/mall_ab_governor/auto_rollback_switch/contracts.py` `src/mall_ab_governor/auto_rollback_switch/switch_engine.py` `src/mall_ab_governor/auto_rollback_switch/service.py` | `tests/test_auto_rollback_switch.py` |
-| `experiment_verdict_db` | 分流裁决单/回切凭证 WAL 审计台账持久化、流量守恒核验与原子 JSON 导出 | `src/mall_ab_governor/experiment_verdict_db/contracts.py` `src/mall_ab_governor/experiment_verdict_db/ledger_engine.py` `src/mall_ab_governor/experiment_verdict_db/service.py` | `tests/test_experiment_verdict_db.py` |
+| `admission_gate` | 同批跨层互斥实验准入裁决（保量优先 × 最小样本）、未胜出曝光抑制、护栏事件过滤与按实际放行重算 SRM 期望基线 | `src/mall_ab_governor/admission_gate/contracts.py` `src/mall_ab_governor/admission_gate/admission_engine.py` `src/mall_ab_governor/admission_gate/service.py` | `tests/test_admission_gate.py` |
+| `experiment_verdict_db` | 分流裁决单/回切凭证/互斥准入单 WAL 审计台账持久化、流量守恒核验与原子 JSON 导出 | `src/mall_ab_governor/experiment_verdict_db/contracts.py` `src/mall_ab_governor/experiment_verdict_db/ledger_engine.py` `src/mall_ab_governor/experiment_verdict_db/service.py` | `tests/test_experiment_verdict_db.py` |
 
 ## 关键工程约束与不变量
 

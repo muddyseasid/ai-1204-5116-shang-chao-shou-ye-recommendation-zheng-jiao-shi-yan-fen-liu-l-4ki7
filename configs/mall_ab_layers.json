@@ -8,6 +8,36 @@
     "max_atc_drop_ratio": -0.03,
     "min_bucket_exposures": 20
   },
+  "mutex_groups": [
+    {
+      "mutex_group_id": "mg_home_funnel_core",
+      "experiment_ids": [
+        "exp_recall_2026_q4",
+        "exp_rank_gmv_v3",
+        "exp_rerank_mmr_v2"
+      ],
+      "policies": [
+        {
+          "experiment_id": "exp_recall_2026_q4",
+          "priority": 10,
+          "priority_reserve": 6,
+          "min_sample_size": 8
+        },
+        {
+          "experiment_id": "exp_rank_gmv_v3",
+          "priority": 5,
+          "priority_reserve": 0,
+          "min_sample_size": 4
+        },
+        {
+          "experiment_id": "exp_rerank_mmr_v2",
+          "priority": 1,
+          "priority_reserve": 0,
+          "min_sample_size": 2
+        }
+      ]
+    }
+  ],
   "layers": [
     {
       "layer_id": "layer_home_recall",

@@ -163,11 +163,31 @@ def evaluate_srm_chi_square(
     alpha: float = 0.001,
     min_samples: int = 30,
     bucket_latencies: Mapping[str, Sequence[float]] | None = None,
+    effective_ratio_map: Mapping[str, float] | None = None,
 ) -> SrmEvaluationReport:
-    """对单层观测分流样本执行 SRM 卡方检验，带零样本与空配额除零防护。"""
+    """
+    对单层观测分流样本执行 SRM 卡方检验，带零样本与空配额除零防护。
+
+    当传入 ``effective_ratio_map`` 时，期望比例以准入单按实际放行重算的结果为准，
+    而非静态分桶权重；这保证放行规则变化后偏斜检测的期望与真实曝光口径一致。
+    """
     if not (0.0 < alpha < 1.0):
         raise ValueError(f"alpha must be inside (0, 1), got {alpha}")
-    expected_ratios = epoch.expected_ratio_map()
+    if effective_ratio_map is not None:
+        ratio_total = sum(float(v) for v in effective_ratio_map.values())
+        if ratio_total > 0.0:
+            expected_ratios = {
+                bid: float(ratio) / ratio_total for bid, ratio in effective_ratio_map.items()
+            }
+        else:
+            # 整层实验曝光被准入全部抑制：所有桶有效配额均为 0，
+            # 交由下游零配额泄漏/零样本保护路径处理，而非抛异常。
+            expected_ratios = {}
+        # 准入基线未覆盖到的零曝光桶（如全被抑制）显式补 0，保持泄漏检测能力
+        for bid in epoch.expected_ratio_map():
+            expected_ratios.setdefault(bid, 0.0)
+    else:
+        expected_ratios = epoch.expected_ratio_map()
 
     all_bucket_ids = list(expected_ratios.keys())
     for obs_bucket in observed_counts:

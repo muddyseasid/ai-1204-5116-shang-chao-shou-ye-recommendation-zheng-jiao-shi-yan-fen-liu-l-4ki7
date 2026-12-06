@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Sequence
+from typing import TYPE_CHECKING, Sequence
 
 from mall_ab_governor.auto_rollback_switch.contracts import RollbackVoucher
 from mall_ab_governor.core.ab_wal_db import AbWalDatabase
@@ -25,6 +25,9 @@ from mall_ab_governor.gmv_guardrail_watch.contracts import GuardrailWatchReport
 from mall_ab_governor.ortho_layer_matrix.contracts import MultiLayerAssignmentVerdict
 from mall_ab_governor.srm_chi_detector.contracts import SrmEvaluationReport
 from mall_ab_governor.traffic_epoch_store.contracts import TrafficEpochRecord
+
+if TYPE_CHECKING:
+    from mall_ab_governor.admission_gate.contracts import AdmissionBatchVerdict
 
 
 class ExperimentVerdictDbService:
@@ -63,6 +66,14 @@ class ExperimentVerdictDbService:
         recorded_at: int | None = None,
     ) -> StoredInspectionRecord:
         return record_guardrail_report(self._repo, report=report, recorded_at=recorded_at)
+
+    def record_admission_batch(
+        self,
+        batch_verdict: "AdmissionBatchVerdict",
+        recorded_at: int | None = None,
+    ) -> list[StoredInspectionRecord]:
+        """将互斥准入单（含抑制凭证与实际放行基线）持久化到审计台账。"""
+        return self._repo.save_admission_batch(batch_verdict, recorded_at=recorded_at)
 
     def list_verdicts(self, limit: int = 200) -> list[StoredVerdictRecord]:
         return self._repo.list_verdicts(limit=limit)

@@ -32,6 +32,7 @@ ROUTE_CATALOG: tuple[dict[str, str], ...] = (
     {"method": "GET", "path": "/api/audit/orthogonality", "summary": "执行正交层盐值与时间窗互斥核验"},
     {"method": "GET", "path": "/api/ledger/summary", "summary": "查询裁决台账守恒核验、凭证与统计"},
     {"method": "POST", "path": "/api/assign", "summary": "执行会员/设备跨层正交确定性分流并落账"},
+    {"method": "POST", "path": "/api/admission/batch", "summary": "对一批请求执行互斥实验准入仲裁，每互斥组只放行一个实验"},
     {"method": "POST", "path": "/api/epochs/advance", "summary": "带乐观锁版本号推进实验层分桶配置"},
     {"method": "POST", "path": "/api/srm/check", "summary": "执行 SRM 卡方偏斜检验与 Welford 方差归约"},
     {"method": "POST", "path": "/api/guardrail/check", "summary": "执行客单价/加购率护栏检验与防未来穿越截断"},
@@ -163,15 +164,35 @@ class MallAbRequestHandler(BaseHTTPRequestHandler):
                 counts = body["observed_counts"]
                 latencies = body.get("bucket_latencies")
                 alpha = body.get("alpha")
+                effective_ratio_map = body.get("effective_ratio_map")
                 epoch = rt.epoch_store.get_active_epoch(layer_id)
                 report = rt.srm_detector.evaluate_layer(
                     epoch=epoch,
                     observed_counts=counts,
                     bucket_latencies=latencies,
                     alpha=float(alpha) if alpha is not None else None,
+                    effective_ratio_map=effective_ratio_map,
                 )
                 rt.verdict_db.record_srm_inspection(report, recorded_at=int(time.time()))
                 self._send_json(HTTPStatus.OK, report.to_dict())
+            elif route == "/api/admission/batch":
+                raw_requests = body.get("requests", [])
+                identities = [ShopperIdentity.from_dict(item) for item in raw_requests]
+                verdicts, batch_verdict = rt.admission_gate.assign_and_admit_batch(identities)
+                record_ts = max(item.request_ts for item in identities)
+                rt.verdict_db.record_verdicts(verdicts, recorded_at=record_ts)
+                admission_records = rt.verdict_db.record_admission_batch(
+                    batch_verdict, recorded_at=record_ts
+                )
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "batch_verdict": batch_verdict.to_dict(),
+                        "routed_count": len(verdicts),
+                        "suppressed_count": len(batch_verdict.suppressions),
+                        "admission_record_ids": [rec.inspection_id for rec in admission_records],
+                    },
+                )
             elif route == "/api/guardrail/check":
                 layer_id = str(body["layer_id"])
                 cutoff_ts = int(body["decision_cutoff_ts"])

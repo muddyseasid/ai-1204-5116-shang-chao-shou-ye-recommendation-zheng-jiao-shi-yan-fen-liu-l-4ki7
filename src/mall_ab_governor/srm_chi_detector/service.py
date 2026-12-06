@@ -43,6 +43,7 @@ class SrmChiDetectorService:
         bucket_latencies: Mapping[str, Sequence[float]] | None = None,
         alpha: float | None = None,
         min_samples: int | None = None,
+        effective_ratio_map: Mapping[str, float] | None = None,
     ) -> SrmEvaluationReport:
         return evaluate_srm_chi_square(
             epoch=epoch,
@@ -50,6 +51,7 @@ class SrmChiDetectorService:
             alpha=self._alpha if alpha is None else alpha,
             min_samples=self._min_samples if min_samples is None else min_samples,
             bucket_latencies=bucket_latencies,
+            effective_ratio_map=effective_ratio_map,
         )
 
     def evaluate_layers(
@@ -57,12 +59,25 @@ class SrmChiDetectorService:
         epochs: Sequence[TrafficEpochRecord],
         observations_by_layer: Mapping[str, Mapping[str, int]],
         latencies_by_layer: Mapping[str, Mapping[str, Sequence[float]]] | None = None,
+        effective_ratio_maps_by_layer: Mapping[str, Mapping[str, float]] | None = None,
     ) -> list[SrmEvaluationReport]:
         reports: list[SrmEvaluationReport] = []
         for epoch in epochs:
             obs = observations_by_layer.get(epoch.layer_id, {})
             lat = latencies_by_layer.get(epoch.layer_id) if latencies_by_layer else None
-            reports.append(self.evaluate_layer(epoch=epoch, observed_counts=obs, bucket_latencies=lat))
+            eff = (
+                effective_ratio_maps_by_layer.get(epoch.layer_id)
+                if effective_ratio_maps_by_layer
+                else None
+            )
+            reports.append(
+                self.evaluate_layer(
+                    epoch=epoch,
+                    observed_counts=obs,
+                    bucket_latencies=lat,
+                    effective_ratio_map=eff,
+                )
+            )
         return reports
 
     def compute_dispersion(self, bucket_id: str, values: Sequence[float]) -> DispersionSummary:

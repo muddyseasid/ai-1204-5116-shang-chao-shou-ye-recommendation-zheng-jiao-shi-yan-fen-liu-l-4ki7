@@ -12,7 +12,8 @@
 - **SRM 卡方检验与 Welford 稳定方差归约（M4 `srm_chi_detector`）**：纯标准库正则化不完全 Gamma 函数精确计算任意自由度卡方右尾 p 值，防护零样本与零配额桶除零崩溃（精准检出 0 配额泄漏流量），并使用 Welford/Chan 单遍算法防止大基准偏移方差相消。
 - **客单价/加购率护栏监测与防未来事件穿越（M5 `gmv_guardrail_watch`）**：按决策截止时间戳 `decision_cutoff_ts` 执行严格时序截断，拦截 `event_ts > decision_cutoff_ts` 的未来窗口穿越订单与 `event_ts < exposure_ts` 的曝光前误归因记录，防止大额未来订单掩盖客单价跌落。
 - **自动熔断回切与 HMAC 签名凭证（M6 `auto_rollback_switch`）**：核验报警报告与当前 WAL 版本摘要一致性，在 SRM 偏斜、0 配额泄漏或护栏击穿时原子回切至 100% 基线桶并签发防篡改 HMAC-SHA256 回切凭证。
-- **裁决审计台账与原子报告导出（M7 `experiment_verdict_db`）**：在 SQLite WAL 持久保存分流裁决单、巡检记录与回切凭证，执行全量流量守恒核验，并通过同目录临时文件 + `fsync` + `os.replace` 原子导出审计 JSON 报告。
+- **同批互斥实验准入裁决（M8 `admission_gate`）**：同一会员在同一互斥组内命中多个实验时，按“重点实验保量优先（priority + priority_reserve）> 各组最小样本紧迫度 > 确定性字典序破平局”裁决，每批请求只放行一个实验；未胜出实验不曝光、其后续成交不计入自身护栏；SRM 偏斜检测按实际放行重算期望比例，整层哈希槽位严格守恒，同批重跑结论逐字节一致。
+- **裁决审计台账与原子报告导出（M7 `experiment_verdict_db`）**：在 SQLite WAL 持久保存分流裁决单、互斥准入单、巡检记录与回切凭证，执行全量流量守恒核验，并通过同目录临时文件 + `fsync` + `os.replace` 原子导出审计 JSON 报告。
 
 ## 快速启动
 
@@ -34,6 +35,10 @@ PYTHONPATH=src python3 -m mall_ab_governor.cli degraded
 # 单次请求多层正交分流
 PYTHONPATH=src python3 -m mall_ab_governor.cli assign \
   --request-id req_demo_01 --shopper-id mbr_10001 --store-id store_bj_01
+
+# 一批请求的互斥实验准入裁决（同一会员每个互斥组只放行一个实验，输出实际放行基线）
+PYTHONPATH=src python3 -m mall_ab_governor.cli admit-batch \
+  --requests ./sample_data/batch_requests.json
 
 # 指定层 SRM 卡方检验
 PYTHONPATH=src python3 -m mall_ab_governor.cli check-srm \

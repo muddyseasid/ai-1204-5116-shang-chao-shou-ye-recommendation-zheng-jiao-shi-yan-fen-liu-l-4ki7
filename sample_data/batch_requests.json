@@ -1,0 +1,8 @@
+[
+  {"request_id": "req_b001", "shopper_id": "mbr_30001", "device_id": "dev_b01", "store_id": "store_bj_01", "request_ts": 1741000200, "channel": "app_home"},
+  {"request_id": "req_b002", "shopper_id": "mbr_30002", "device_id": "dev_b02", "store_id": "store_bj_01", "request_ts": 1741000220, "channel": "app_home"},
+  {"request_id": "req_b003", "shopper_id": "mbr_30003", "device_id": "dev_b03", "store_id": "store_sh_02", "request_ts": 1741000240, "channel": "miniapp_home"},
+  {"request_id": "req_b004", "shopper_id": "mbr_30004", "device_id": "dev_b04", "store_id": "store_gz_03", "request_ts": 1741000260, "channel": "app_home"},
+  {"request_id": "req_b005", "shopper_id": "mbr_30005", "device_id": "dev_b05", "store_id": "store_sz_04", "request_ts": 1741000280, "channel": "app_home"},
+  {"request_id": "req_b006", "shopper_id": "mbr_30006", "device_id": "dev_b06", "store_id": "store_hz_05", "request_ts": 1741000300, "channel": "miniapp_home"}
+]

@@ -2,7 +2,7 @@
 
 ## 1. 业务目标与核心对象
 
-本系统处理**商超导购首页流量请求与正交实验层分桶配置**，输出**确定性无污染分流裁决单**（`MultiLayerAssignmentVerdict`）与 **SRM 偏斜 / 护栏击穿自动回切凭证**（`RollbackVoucher`）。
+本系统处理**商超导购首页流量请求与正交实验层分桶配置**，输出**确定性无污染分流裁决单**（`MultiLayerAssignmentVerdict`）、**同批互斥实验准入单**（`AdmissionBatchVerdict`，同一会员在每个互斥组内至多放行一个实验）与 **SRM 偏斜 / 护栏击穿自动回切凭证**（`RollbackVoucher`）。
 
 ## 2. 模块依赖拓扑（严格无环 DAG）
 
@@ -15,8 +15,23 @@ M3 traffic_epoch_store (leaf, uses core.ab_wal_db)
   ├─> M4 srm_chi_detector    (consumes M3.contracts)
   ├─> M5 gmv_guardrail_watch (consumes M3.contracts)
   ├─> M6 auto_rollback_switch(consumes M3 + M4.contracts + M5.contracts)
-  └─> M7 experiment_verdict_db(consumes core + M2/M3/M4/M5/M6.contracts)
+  ├─> M8 admission_gate      (consumes M2 + M5.contracts；输出实际放行基线回灌 M4)
+  └─> M7 experiment_verdict_db(consumes core + M2/M3/M4/M5/M6/M8.contracts)
 ```
+
+### 2.1 M8 互斥实验准入裁决语义
+
+1. **同批互斥，仅放一个**：同一会员在同一 `mutex_group_id` 内命中多个实验时，按
+   `重点实验保量优先（priority + priority_reserve）> 各组最小样本紧迫度（min_sample_size 缺口）>
+   确定性字典序/哈希槽位破平局` 的次序裁决，最终只放行一个实验；未胜出实验标记 `SUPPRESSED`，
+   不产生曝光，其后续成交/加购事件不得计入自身护栏（由 `AdmissionGateService.filter_guardrail_events` 剔除）。
+2. **准入单随批次确定**：裁决只依赖本批 M2 分流结果与互斥策略，同批重跑逐字节一致；
+   仅当冲突条件（互斥组声明或策略参数）变化时结论才改变。
+3. **期望按实际放行重算**：准入抑制改变真实曝光口径后，SRM 卡方检验必须以
+   `EffectiveExposureBaseline.effective_ratio_map` 替换静态权重期望；整层被全量抑制时
+   有效配额为 0，由零配额泄漏/零样本保护路径兜底。
+4. **整层槽位守恒**：准入只决定曝光与否，不修改 M1 最大余额法槽位分摊表，
+   `sum(slot_count) == total_slots` 与每批 `曝光数 + 抑制数 == 批大小` 同时成立。
 
 ## 3. 跨模块状态与版本传播链路
 
@@ -34,10 +49,10 @@ M3 traffic_epoch_store (leaf, uses core.ab_wal_db)
 | `epoch_history` | `history_id` (`UNIQUE(layer_id, epoch_version)`) | 不可变流量版本变更审计历史 |
 | `verdict_records` | `verdict_id` | 保存每次首页请求的跨层分流裁决单与集群快照摘要 |
 | `rollback_vouchers` | `voucher_id` | 保存带 HMAC-SHA256 签名的自动/手动回切凭证与证据快照 |
-| `inspection_records` | `inspection_id` | 保存 SRM 卡方与客单价/加购率护栏巡检明细 |
+| `inspection_records` | `inspection_id` | 保存 SRM 卡方、客单价/加购率护栏巡检明细及 `kind='ADMISSION'` 的互斥准入单（含抑制凭证与实际放行基线） |
 
 ## 5. HTTP 与 CLI 契约
 
 - HTTP 健康检查与契约清单：`GET /healthz`、`GET /routes`
-- 读写接口：`GET /api/epochs`、`GET /api/audit/orthogonality`、`GET /api/ledger/summary`、`POST /api/assign`、`POST /api/epochs/advance`（乐观锁冲突返回 `409 Conflict`）、`POST /api/srm/check`、`POST /api/guardrail/check`、`POST /api/rollback/evaluate`、`POST /api/rollback/manual`、`POST /api/ledger/export`
-- CLI 子命令：`demo`、`degraded`、`assign`、`check-srm`、`rollback`
+- 读写接口：`GET /api/epochs`、`GET /api/audit/orthogonality`、`GET /api/ledger/summary`、`POST /api/assign`、`POST /api/admission/batch`、`POST /api/epochs/advance`（乐观锁冲突返回 `409 Conflict`）、`POST /api/srm/check`（支持 `effective_ratio_map` 按实际放行重算期望）、`POST /api/guardrail/check`、`POST /api/rollback/evaluate`、`POST /api/rollback/manual`、`POST /api/ledger/export`
+- CLI 子命令：`demo`、`degraded`、`assign`、`admit-batch`、`check-srm`、`rollback`

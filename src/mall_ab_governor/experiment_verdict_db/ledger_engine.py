@@ -6,7 +6,7 @@ import hashlib
 import json
 import time
 from pathlib import Path
-from typing import Sequence
+from typing import TYPE_CHECKING, Sequence
 
 from mall_ab_governor.auto_rollback_switch.contracts import RollbackVoucher
 from mall_ab_governor.core.ab_wal_db import (
@@ -25,6 +25,9 @@ from mall_ab_governor.gmv_guardrail_watch.contracts import GuardrailWatchReport
 from mall_ab_governor.ortho_layer_matrix.contracts import MultiLayerAssignmentVerdict
 from mall_ab_governor.srm_chi_detector.contracts import SrmEvaluationReport
 from mall_ab_governor.traffic_epoch_store.contracts import TrafficEpochRecord
+
+if TYPE_CHECKING:
+    from mall_ab_governor.admission_gate.contracts import AdmissionBatchVerdict
 
 
 class VerdictLedgerRepository:
@@ -156,6 +159,42 @@ class VerdictLedgerRepository:
             payload=dict(payload),
             recorded_at=ts,
         )
+
+    def save_admission_batch(
+        self,
+        batch_verdict: "AdmissionBatchVerdict",
+        recorded_at: int | None = None,
+    ) -> list[StoredInspectionRecord]:
+        """将每批互斥准入单作为 ADMISSION 巡检明细写入 WAL，保证准入裁决可审计。"""
+        ts = int(time.time()) if recorded_at is None else int(recorded_at)
+        saved: list[StoredInspectionRecord] = []
+        # 准入单按互斥组汇总抑制凭证，并附带按实际放行重算的期望基线
+        suppression_by_group: dict[str, list[dict[str, object]]] = {}
+        for item in batch_verdict.suppressions:
+            suppression_by_group.setdefault(item.mutex_group_id, []).append(item.to_dict())
+
+        for group_id in batch_verdict.mutex_group_ids:
+            payload = {
+                "batch_id": batch_verdict.batch_id,
+                "batch_size": batch_verdict.batch_size,
+                "mutex_group_id": group_id,
+                "suppressions": suppression_by_group.get(group_id, []),
+                "experiment_exposure_counts": batch_verdict.experiment_exposure_counts,
+                "experiment_candidate_counts": batch_verdict.experiment_candidate_counts,
+                "effective_baselines": [b.to_dict() for b in batch_verdict.effective_baselines],
+            }
+            saved.append(
+                self.save_inspection(
+                    layer_id=f"admission:{group_id}",
+                    epoch_version=0,
+                    config_digest=batch_verdict.batch_id,
+                    kind="ADMISSION",
+                    breached=False,
+                    payload=payload,
+                    recorded_at=ts,
+                )
+            )
+        return saved
 
     def list_verdicts(self, limit: int = 200) -> list[StoredVerdictRecord]:
         with self._db.read_connection() as conn:
